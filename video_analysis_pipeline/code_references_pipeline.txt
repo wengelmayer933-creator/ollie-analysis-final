@@ -1,0 +1,246 @@
+# Code-Referenzen MIT Code-Blöcken für video_analysis_pipeline
+# =============================================================================
+# Übersicht: Externe Quellen + verwendeter Code aus dem Pipeline-Projekt
+
+
+================================================================================
+## 1. FASTAPI (WEB FRAMEWORK)
+================================================================================
+
+REFERENZ:
+- Bibliothek: fastapi
+- Dokumentation: https://fastapi.tiangolo.com/
+- GitHub: https://github.com/tiangolo/fastapi
+- Verwendung: Erstellung der Web-Applikation und API-Endpunkte.
+
+DEIN CODE (web/main.py):
+```python
+from fastapi import FastAPI, Request, UploadFile, File, APIRouter
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+app = FastAPI(title="Video Analysis UI")
+router = APIRouter(prefix="/analyze")
+
+@router.get("/", response_class=HTMLResponse)
+async def index():
+    return HTML_CONTENT
+
+@router.post("/upload")
+async def upload_video(file: UploadFile = File(...)):
+    # ... logic to forward to worker ...
+```
+
+
+================================================================================
+## 2. REQUESTS (HTTP LIBRARY)
+================================================================================
+
+REFERENZ:
+- Bibliothek: requests
+- Dokumentation: https://requests.readthedocs.io/
+- Verwendung: Kommunikation zwischen dem Web-Container und dem Worker-Container.
+
+DEIN CODE (web/main.py):
+```python
+import requests
+
+# Forward to Worker
+files = {"file": (file.filename, file.file, file.content_type)}
+worker_response = requests.post(
+    WORKER_URL, 
+    files=files,
+    timeout=300 # 5 minutes max
+)
+```
+
+
+================================================================================
+## 3. FFMPEG (VIDEO COMPATIBILITY FIX)
+================================================================================
+
+REFERENZ:
+- Tool: FFmpeg
+- Dokumentation: https://ffmpeg.org/documentation.html
+- Verwendung: Konvertierung des analysierten Videos in ein web-kompatibles Format (H.264/yuv420p).
+
+DEIN CODE (worker/pipeline.py):
+```python
+import subprocess
+
+# FFmpeg Web Compatibility Fix
+compatibility_video = os.path.join(work_dir, f"{job_id}_final.mp4")
+cmd = [
+    "ffmpeg", "-y", "-i", o_video,
+    "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    "-movflags", "+faststart", compatibility_video
+]
+subprocess.run(cmd, capture_output=True)
+```
+
+
+================================================================================
+## 4. MEDIAPIPE POSE DETECTION
+================================================================================
+
+REFERENZ:
+- Bibliothek: mediapipe
+- Dokumentation: https://developers.google.com/mediapipe/solutions/vision/pose_landmarker
+- Verwendung: Extraktion der Körper-Landmarks aus dem Videostream.
+
+DEIN CODE (worker/pipeline.py):
+```python
+import mediapipe as mp
+
+def extract_pose_to_csv(video_path: str, output_csv: str):
+    mp_pose = mp.solutions.pose
+    pose = mp_pose.Pose(static_image_mode=False)
+    # ... video processing loop ...
+    res = pose.process(rgb)
+    if res.pose_landmarks:
+        for i, lm in enumerate(res.pose_landmarks.landmark):
+            row[f"lm_{i}_x"], row[f"lm_{i}_y"] = lm.x, lm.y
+```
+
+
+================================================================================
+## 5. OPENCV (VIDEO PROCESSING & DRAWING)
+================================================================================
+
+REFERENZ:
+- Bibliothek: opencv-python (cv2)
+- Dokumentation: https://docs.opencv.org/
+- Verwendung: Frame-Extraktion, Video-Writer, Zeichnen von Skeletten, HUD und Hinweisen.
+
+DEIN CODE (worker/pipeline.py):
+```python
+import cv2
+
+# Video laden
+cap = cv2.VideoCapture(video_path)
+
+# Video speichern
+out = cv2.VideoWriter(output_path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+
+# Zeichnen
+cv2.circle(frame, (cx, cy), 10, color, -1)
+cv2.line(frame, (ax, ay), (bx, by), color, 3)
+cv2.arrowedLine(frame, (x1, y1), (x2, y2), color, 3)
+cv2.putText(frame, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.72, color, 2)
+```
+
+
+================================================================================
+## 6. WINKELBERECHNUNG (NUMPY)
+================================================================================
+
+REFERENZ:
+- Bibliothek: numpy
+- Tutorial-Inspiration: Nicholas Renotte "AI Personal Trainer"
+- Mathematisches Prinzip: Kosinussatz / Skalarprodukt
+
+DEIN CODE (worker/pipeline.py):
+```python
+import numpy as np
+
+def calculate_angle(a, b, c):
+    a, b, c = np.array(a), np.array(b), np.array(c)
+    ba, bc = a - b, c - b
+    cosine = np.dot(ba, bc) / (np.linalg.norm(ba) * np.linalg.norm(bc) + 1e-6)
+    return np.degrees(np.arccos(np.clip(cosine, -1, 1)))
+```
+
+
+================================================================================
+## 7. PANDAS (DATA HANDLING & ROLLING WINDOW)
+================================================================================
+
+REFERENZ:
+- Bibliothek: pandas
+- Verwendung: Speichern von Landmarks in CSV, Einlesen von Referenzdaten und Zeitreihenglättung.
+
+DEIN CODE (worker/pipeline.py):
+```python
+import pandas as pd
+
+# Glättung für Phasenerkennung
+for c in ["LEFT_KNEE_y", "RIGHT_KNEE_y", "LEFT_ANKLE_y", "RIGHT_ANKLE_y"]:
+    df[c + "_s"] = df[c].rolling(5, center=True).mean()
+
+# Referenzdaten laden
+df_pose = pd.read_csv(pose_csv_path)
+```
+
+
+================================================================================
+## 8. UUID (JOB IDENTIFICATION)
+================================================================================
+
+REFERENZ:
+- Modul: uuid (Python Standard Library)
+- Dokumentation: https://docs.python.org/3/library/uuid.html
+- Verwendung: Erzeugung von eindeutigen Job-IDs für Datei-Namen und Tracking.
+
+DEIN CODE (worker/pipeline.py & web/main.py):
+```python
+import uuid
+
+job_id = uuid.uuid4().hex[:8] # Im Worker
+job_id = str(uuid.uuid4())   # Im Web
+```
+
+
+================================================================================
+## 9. PATHLIB (FILE SYSTEM OPERATIONS)
+================================================================================
+
+REFERENZ:
+- Modul: pathlib (Python Standard Library)
+- Dokumentation: https://docs.python.org/3/library/pathlib.html
+- Verwendung: Pfad-Management und Verzeichniserstellung.
+
+DEIN CODE (web/main.py):
+```python
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+RESULTS_DIR = BASE_DIR / "results"
+RESULTS_DIR.mkdir(exist_ok=True)
+```
+
+
+================================================================================
+## 10. MATH (GEOMETRY)
+================================================================================
+
+REFERENZ:
+- Modul: math (Python Standard Library)
+- Verwendung: Trigonometrische Berechnungen für Schulterrotation.
+
+DEIN CODE (worker/pipeline.py):
+```python
+import math
+
+sa = math.degrees(math.atan2(rs[1]-ls[1], rs[0]-ls[0]))
+ha = math.degrees(math.atan2(rh[1]-lh[1], rh[0]-lh[0]))
+diff = min(abs(sa-ha), 360-abs(sa-ha))
+```
+
+
+================================================================================
+## EIGENENTWICKLUNGEN (SKATEBOARD-COACHING LOGIK)
+================================================================================
+
+Hier wurden bewährte Python-Patterns auf das Skateboarden angewendet:
+
+### Ollie-Phasenerkennung (Velocity-basiert):
+- Modelliert den Bewegungsablauf: Beugen (`prep`) -> Absprung (`pop`) -> Flug (`air`) -> Landung (`land`).
+
+### Stance Detection (Regular vs. Goofy):
+- Nutzt die relative X-Position der Knöchel in der Standphase.
+
+### Stance-Mapping System:
+- Automatischer Tausch der Joint-Referenzen (Left/Right) bei Goofy-Stance, um dieselben Feedback-Regeln anwenden zu können.
+
+### Dynamic Correction Arrows:
+- Vektor-basierte Hinweise, die in Echtzeit die Differenz zwischen der aktuellen Pose und der Referenz-Ollie-Pose (`ollie_reference.csv`) anzeigen.

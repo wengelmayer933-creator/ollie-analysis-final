@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  worker:
+    build: ./worker
+    volumes:
+      - ./results:/app/results
+    environment:
+      - PYTHONUNBUFFERED=1
+
+  web:
+    build: ./web
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./results:/app/results
+    environment:
+      - WORKER_URL=http://worker:8000/process
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      - worker
